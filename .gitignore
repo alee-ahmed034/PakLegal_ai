@@ -20,7 +20,8 @@ dist-ssr
 .wrangler/
 .dev.vars
 
-# Editor directories and files
+# Editor and local agent directories/files
+.claude/
 .vscode/*
 !.vscode/extensions.json
 .idea

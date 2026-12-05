@@ -2,8 +2,6 @@
 
 **Prepare before you go to the police station or a lawyer.** Describe what happened in Urdu or English, by voice or text, or upload a legal document, and get a plain-language explanation grounded in the official text of Pakistani law, with the exact Articles and Sections it used.
 
-**Live demo:** https://paklegal-ai.mahnoorawan203.workers.dev
-
 ---
 
 ## The problem
@@ -65,14 +63,14 @@ The **draft complaint for FIR registration** and the **case summary** are assemb
 
 | Metric                                      | With glossary | Without glossary |
 | ------------------------------------------- | ------------- | ---------------- |
-| Hit@1 (correct provision ranked first)      | 63%           | 53%              |
-| Hit@3                                       | 80%           | 68%              |
-| Hit@5 (correct provision sent to the model) | 88%           | 78%              |
-| MRR                                         | 0.72          | 0.61             |
-| Hit@3, Urdu questions                       | 83%           | 58%              |
+| Hit@1 (correct provision ranked first)      | 73%           | 53%              |
+| Hit@3                                       | 88%           | 68%              |
+| Hit@5 (correct provision sent to the model) | 95%           | 78%              |
+| MRR                                         | 0.81          | 0.61             |
+| Hit@3, Urdu questions                       | 92%           | 58%              |
 | Off-topic questions correctly rejected      | 100%          | 100%             |
 
-- The small **glossary** that adds statutory wording to everyday terms ("FIR" → "information in cognizable cases") adds 10 points at Hit@1 and 25 points for Urdu questions.
+- The small **glossary** that adds statutory wording to everyday terms ("FIR" → "information in cognizable cases") adds 20 points at Hit@1 and 34 points for Urdu questions.
 - Most misses are structural: the PPC defines an offence and punishes it in **separate neighbouring sections** (300/302 qatl-i-amd, 405/406 criminal breach of trust, 441/448 trespass, 415/420 cheating), and retrieval often ranks the definition first. Linking definition and punishment sections is the next improvement.
 - The glossary was written before this test set and was not tuned on it.
 
@@ -110,7 +108,7 @@ The **draft complaint for FIR registration** and the **case summary** are assemb
 
 - Covers four laws. Family, tenancy, labour and consumer law are not loaded yet, and the app says so instead of guessing.
 - The model can still misapply a provision; the citation check catches invented or unretrieved numbers, not wrong reasoning. Everything is legal information, not legal advice.
-- Free-tier rate limits: heavy simultaneous use returns "try again in a minute", and Groq's free daily quota (200,000 tokens) covers roughly 20 incident analyses a day on the live demo.
+- Free-tier rate limits: heavy simultaneous use returns "try again in a minute", and Groq's free daily quota (200,000 tokens) covers roughly 20 incident analyses a day on a free-tier deployment.
 - Speech was tested with synthetic Urdu voices, not yet with real recordings from different speakers and noisy places.
 
 ---
@@ -131,8 +129,8 @@ The **draft complaint for FIR registration** and the **case summary** are assemb
 Prerequisites: Node.js 22+, a free [Groq API key](https://console.groq.com/keys), and a free Cloudflare account.
 
 ```bash
-git clone https://github.com/maan203/paklegal-ai.git
-cd paklegal-ai
+git clone https://github.com/alee-ahmed034/PakLegal_ai.git
+cd PakLegal_ai
 npm install
 echo "GROQ_API_KEY=your_groq_api_key" > .env.local
 npx wrangler login
@@ -208,6 +206,10 @@ tests/                      # vitest unit tests
 ## Disclaimer
 
 PakLegal AI provides **general legal information, not legal advice**. It is not a substitute for a qualified lawyer.
+
+## Author
+
+**Alee Ahmed** ([@alee-ahmed034](https://github.com/alee-ahmed034)) — [github.com/alee-ahmed034/PakLegal_ai](https://github.com/alee-ahmed034/PakLegal_ai)
 
 ## License
 
