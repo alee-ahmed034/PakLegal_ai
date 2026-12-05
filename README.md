@@ -1,0 +1,214 @@
+# PakLegal AI
+
+**Prepare before you go to the police station or a lawyer.** Describe what happened in Urdu or English, by voice or text, or upload a legal document, and get a plain-language explanation grounded in the official text of Pakistani law, with the exact Articles and Sections it used.
+
+**Live demo:** https://paklegal-ai.mahnoorawan203.workers.dev
+
+---
+
+## The problem
+
+Two everyday situations where people are at a disadvantage:
+
+1. **Reporting an incident out loud.** At a police station (or a lawyer's office) people explain what happened verbally, under stress, while someone else writes it down. Details get missed or told out of order, and they don't know which laws apply or what their rights are.
+2. **"What does this notice even say?"** People pay a lawyer just to read a legal notice, summons or court order to them in plain words.
+
+## What PakLegal AI does
+
+| Problem | Feature                                   | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ------- | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1       | **Describe Your Incident** (main feature) | The person speaks (transcribed with Whisper) or types the incident in Urdu, Roman Urdu or English. The system extracts a structured incident record, which the person **reviews and corrects**; retrieves the provisions that may apply and explains the law, their rights and next steps with sources; and prepares a **draft complaint for FIR registration** and a **case summary for their lawyer** from the reviewed facts. Follow-up questions are answered in the same context. It is a preparation tool: it files nothing, and the police record the FIR. |
+| 2       | **Document Explainer**                    | Upload a PDF or a phone photo. Get a plain Urdu/English summary, deadlines, obligations and risks, and the provisions the document cites explained from their official text.                                                                                                                                                                                                                                                                                                                                                                                      |
+| Both    | **Search the Law**                        | Semantic search over the official text, in Urdu or English, with no AI writing: every result is the law itself.                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+
+A floating chat is also available on every page for quick questions, grounded the same way.
+
+---
+
+## How it works
+
+```mermaid
+flowchart LR
+  A[Incident or document<br/>voice via Whisper / text / PDF / photo] --> B[1. Understand<br/>structured fact extraction<br/>JSON schema]
+  B --> C[2. Retrieve<br/>named-provision lookup +<br/>vector search per legal issue]
+  C --> D[3. Explain<br/>Groq LLM with numbered<br/>LEGAL CONTEXT]
+  D --> E[4. Verify<br/>citation check against<br/>retrieved sources]
+  E --> F[Answer + sources]
+  B --> R[Person reviews and<br/>corrects the facts]
+  R --> G[Draft complaint +<br/>lawyer case summary<br/>built by code]
+  K[(Vectorize index<br/>1,532 chunks of<br/>4 official laws)] --> C
+```
+
+1. **Understand.** The model turns the free-text description into a validated JSON record (Groq structured outputs + zod): summary, timeline, people, losses, evidence, missing details, and one plain-English search phrase per legal issue.
+2. **Retrieve.** Provisions the person names ("Section 489-F PPC", "دفعہ 302") are fetched directly by ID. Each legal issue is embedded with a multilingual model (`bge-m3`) and searched in Cloudflare Vectorize; results are interleaved so every issue gets its best provisions, weak matches are dropped (similarity below 0.5, or more than 0.1 below the best), and the total is capped to fit the free-tier token budget.
+3. **Explain.** The LLM gets the facts and the numbered provisions, with rules: cite as `[1]`, never cite anything not in the context, and say so when the sources do not cover the situation.
+4. **Verify.** Every Section/Article in the answer is checked against the retrieved sources and the catalogue of real provisions. Anything unsupported or non-existent is shown to the user as "please verify".
+
+The **draft complaint for FIR registration** and the **case summary** are assembled by plain code from the facts the person reviewed, not generated by the model, so they contain only what the person confirmed. The complaint names no PPC sections: deciding the offence is for the police, and a wrong section in a complainant's own statement can hurt their case. Sections appear only in the explanation, as "may apply", with sources.
+
+### Knowledge base
+
+| Law                                                               | Provisions   | Source                       |
+| ----------------------------------------------------------------- | ------------ | ---------------------------- |
+| Constitution of Pakistan, 1973                                    | 309 Articles | Pakistan Code (official PDF) |
+| Pakistan Penal Code, 1860                                         | 604 Sections | Pakistan Code                |
+| Code of Criminal Procedure, 1898                                  | 472 Sections | Pakistan Code                |
+| Prevention of Electronic Crimes Act, 2016 (incl. 2025 amendments) | 80 Sections  | Pakistan Code                |
+
+`scripts/rag/build-knowledge.mjs` downloads each PDF, strips page headers, amendment footnotes and markers, uses the table of contents to split the body into one chunk per provision (long ones into parts), and records law, number, title, source URL and text. 1,465 of 1,505 listed provisions (97%) are matched; the rest stay attached to the neighbouring provision.
+
+---
+
+## Evaluation
+
+`npm run rag:eval` runs 40 legal questions (28 English, 12 Urdu) and 5 off-topic questions from [`knowledge/eval/questions.json`](knowledge/eval/questions.json) against the live index. Full results: [`knowledge/eval/results.md`](knowledge/eval/results.md).
+
+| Metric                                      | With glossary | Without glossary |
+| ------------------------------------------- | ------------- | ---------------- |
+| Hit@1 (correct provision ranked first)      | 63%           | 53%              |
+| Hit@3                                       | 80%           | 68%              |
+| Hit@5 (correct provision sent to the model) | 88%           | 78%              |
+| MRR                                         | 0.72          | 0.61             |
+| Hit@3, Urdu questions                       | 83%           | 58%              |
+| Off-topic questions correctly rejected      | 100%          | 100%             |
+
+- The small **glossary** that adds statutory wording to everyday terms ("FIR" → "information in cognizable cases") adds 10 points at Hit@1 and 25 points for Urdu questions.
+- Most misses are structural: the PPC defines an offence and punishes it in **separate neighbouring sections** (300/302 qatl-i-amd, 405/406 criminal breach of trust, 441/448 trespass, 415/420 cheating), and retrieval often ranks the definition first. Linking definition and punishment sections is the next improvement.
+- The glossary was written before this test set and was not tuned on it.
+
+### Urdu speech
+
+`npm run speech:eval` transcribes 4 Urdu incident recordings (made with Microsoft's Pakistani Urdu neural voices by [`scripts/speech/make-urdu-audio.py`](scripts/speech/make-urdu-audio.py)) using the app's exact Whisper settings. Full transcripts: [`knowledge/eval/speech-results.md`](knowledge/eval/speech-results.md).
+
+| Setting                                  | Word accuracy | Output script                |
+| ---------------------------------------- | ------------- | ---------------------------- |
+| Language set to Urdu (what the app does) | 92%           | Urdu in all 4                |
+| Whisper auto-detect                      | 25%           | Hindi (Devanagari) in 3 of 4 |
+
+- Auto-detect writes Urdu speech in Hindi script, which is why the app sends the language explicitly.
+- The errors that remain are in the words that matter: "FIR" in code-switched speech became "فردرج", and "گاڑی" (car) became "گالی" (abuse). This is why the transcript is shown for correction before analysis.
+- Synthetic voices are clearer than real speech in a noisy room, so these numbers are an upper bound.
+
+### Explanation quality
+
+`npm run rag:eval-answers` runs 16 incidents ([`knowledge/eval/incidents.json`](knowledge/eval/incidents.json): 11 English, 5 Urdu, 2 about law that is not loaded) through the full pipeline and through the same model without retrieval, and checks which answer cites the right provisions, invents sections or Indian law, gives the right next step, and answers in the right language. It needs about 150,000 Groq tokens, most of a free-tier day, so it caches answers and resumes after a rate limit.
+
+---
+
+## Design decisions
+
+- **Two focused features instead of seven.** Earlier versions also generated bail applications, legal notices and consumer complaints. They were removed: they repeated one skill (form → prompt → document), and the model invented case law and authority addresses that the knowledge base could not ground.
+- **"Draft complaint", never "FIR".** The police record the FIR under s.154 CrPC; a citizen submits a written complaint. The app never claims to produce an FIR or anything with legal effect.
+- **A human review step before any document.** The AI extracts the facts, the person corrects them, and only then is the draft built. Speech transcripts are also shown for correction first, since names, places and amounts are where transcription fails (Whisper wrote "Sadar" for "Saddar" in testing).
+- **Whisper instead of browser speech recognition.** Works in every browser (browser speech recognition is Chrome/Edge only) and supports Urdu; the language is set explicitly so Urdu speech is written in Urdu script rather than Hindi.
+- **Cloudflare Vectorize + Workers AI.** The app already runs on Cloudflare Workers, so retrieval needs no extra service or API key. The laws (1.3M characters) are too large to bundle into a Worker.
+- **Thresholds from data.** On test questions, relevant provisions scored 0.53-0.77 and off-topic questions at most 0.43, so the cut-off is 0.5.
+- **Token budget.** Groq's free tier allows 8,000 tokens/minute, which limits context to about 5 provisions and shapes the fact-extraction step (low reasoning effort, and the facts rather than the raw narrative go to the second call).
+- **Photos:** the free vision model allows only about 1,000 output tokens/minute, so it only transcribes; the main model does the analysis.
+
+## Limitations
+
+- Covers four laws. Family, tenancy, labour and consumer law are not loaded yet, and the app says so instead of guessing.
+- The model can still misapply a provision; the citation check catches invented or unretrieved numbers, not wrong reasoning. Everything is legal information, not legal advice.
+- Free-tier rate limits: heavy simultaneous use returns "try again in a minute", and Groq's free daily quota (200,000 tokens) covers roughly 20 incident analyses a day on the live demo.
+- Speech was tested with synthetic Urdu voices, not yet with real recordings from different speakers and noisy places.
+
+---
+
+## Tech stack
+
+- **App:** [TanStack Start](https://tanstack.com/start) (React 19 + SSR), TypeScript, Tailwind CSS v4, Urdu/English with RTL
+- **Hosting:** Cloudflare Workers
+- **LLM:** [Groq](https://console.groq.com/) running `openai/gpt-oss-120b` (vision: `qwen/qwen3.8-27b`)
+- **RAG:** Cloudflare Workers AI embeddings (`@cf/baai/bge-m3`, multilingual) + Cloudflare Vectorize
+- **Documents and speech:** `unpdf` for PDF text; Groq Whisper (`whisper-large-v3`) for voice, recorded with `MediaRecorder`
+- **Quality:** zod validation, vitest unit tests, GitHub Actions CI (type-check, lint, tests, build)
+
+---
+
+## Getting started
+
+Prerequisites: Node.js 22+, a free [Groq API key](https://console.groq.com/keys), and a free Cloudflare account.
+
+```bash
+git clone https://github.com/maan203/paklegal-ai.git
+cd paklegal-ai
+npm install
+echo "GROQ_API_KEY=your_groq_api_key" > .env.local
+npx wrangler login
+```
+
+Build the legal knowledge base in your Cloudflare account (once):
+
+```bash
+npm run rag:index     # create the "paklegal-laws" Vectorize index
+npm run rag:ingest    # embed and upload knowledge/chunks/*.json
+npm run rag:eval      # optional: measure retrieval quality
+npm run rag:eval-answers  # optional: explanation quality with vs without RAG (uses ~150K Groq tokens)
+npm run speech:eval   # optional: Urdu speech-to-text accuracy
+npm run rag:try -- "<incident description>"  # optional: run one incident through the pipeline
+```
+
+Run and check:
+
+```bash
+npm run dev           # http://localhost:3000 (RAG_OFFLINE=1 npm run dev runs without Cloudflare)
+npm test              # unit tests
+npm run typecheck && npm run lint
+```
+
+Deploy (set the key as a Worker secret once):
+
+```bash
+npx wrangler secret put GROQ_API_KEY
+npm run deploy
+```
+
+### Adding a law
+
+1. Add an entry to `src/lib/rag/laws.ts` (name, Pakistan Code PDF URL, English/Urdu names).
+2. `npm run rag:build -- <law-id>` builds `knowledge/chunks/<law-id>.json`.
+3. `npm run rag:ingest -- <law-id>` uploads it. No other code changes are needed.
+
+---
+
+## Project structure
+
+```
+src/
+├── routes/
+│   ├── index.tsx           # Home: the two problems and how it works
+│   ├── incident.tsx        # Describe Your Incident
+│   ├── translator.tsx      # Document Explainer
+│   └── law.tsx             # Search the Law
+├── components/
+│   ├── LegalSources.tsx    # Cited / unused sources + citation warnings
+│   ├── ChatThread.tsx      # Chat messages with sources (bubble + follow-ups)
+│   ├── ChatWidget.tsx      # Floating quick-question chat
+│   ├── FactsEditor.tsx     # Review and correct the extracted facts
+│   ├── EditableDraft.tsx   # Editable complaint draft (copy / print)
+│   └── DocumentResult.tsx  # Copy / print for generated documents
+├── lib/
+│   ├── ai-functions.ts     # Server functions: extraction, grounded answers, search
+│   ├── case-summary.ts     # Draft complaint + lawyer case summary (built by code)
+│   └── rag/
+│       ├── laws.ts         # Law registry (add laws here)
+│       ├── retrieve.ts     # Direct lookup + vector search + cut-offs
+│       ├── references.ts   # Finds "Section 489-F PPC" / "دفعہ 302" in text
+│       ├── context.ts      # Context block, citation rules, citation check
+│       └── glossary.ts     # Everyday terms -> statutory wording
+└── hooks/                  # useLegalChat, useVoiceRecorder, useLocalStorage
+scripts/rag/                # build-knowledge, ingest, eval
+knowledge/                  # law chunks + evaluation set and results
+tests/                      # vitest unit tests
+```
+
+---
+
+## Disclaimer
+
+PakLegal AI provides **general legal information, not legal advice**. It is not a substitute for a qualified lawyer.
+
+## License
+
+MIT
